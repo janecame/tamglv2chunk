@@ -57,6 +57,12 @@
 		public double? SPPP5 { get; set; }
 	}
 
+	public class ClsModelProductsPaged
+	{
+		public List<ClsModelProducts>? Items { get; set; }
+		public int TotalCount { get; set; }
+	}
+
     public class ClsModelProductsDetails
     {
         public int? plvarib { get; set; }

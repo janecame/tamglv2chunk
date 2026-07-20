@@ -14,6 +14,8 @@ interface ReusableComboboxProps<T> {
     getLabel: (item: T) => string;
     getValue: (item: T) => string;
     placeholder?: string;
+    /** Extra classes for the combobox input (e.g. to size it up). */
+    className?: string;
     /** When provided, filtering is delegated to this async server call instead of filtering `items` client-side. Use for large datasets. */
     onSearch?: (term: string) => Promise<T[] | undefined>;
 }
@@ -25,6 +27,7 @@ export function ReusableCombobox<T>({
     getLabel,
     getValue,
     placeholder = "Select...",
+    className,
     onSearch,
 }: ReusableComboboxProps<T>) {
     const [inputValue, setInputValue] = useState("");
@@ -75,6 +78,7 @@ export function ReusableCombobox<T>({
             }}
         >
             <ComboboxInput
+                className={className}
                 placeholder={placeholder}
                 value={inputValue}
                 onChange={(e) => {
