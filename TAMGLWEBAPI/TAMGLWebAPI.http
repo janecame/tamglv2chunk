@@ -1,0 +1,6 @@
+@MGPTGLWebAPI_HostAddress = http://localhost:5108
+
+GET {{MGPTGLWebAPI_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

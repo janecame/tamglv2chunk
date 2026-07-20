@@ -1,0 +1,19 @@
+# --- GLOBAL IGNORES ---
+node_modules/
+**/*Tests.cs
+**/*.test.ts
+
+# --- TAMGLWEBAPI ROOT CLEANUP ---
+**/.vs/
+**/bin/
+**/obj/
+**/Properties/
+**/*.csproj.user
+**/*.http
+
+TAMGLAPIPrint/
+TAMGLPrint/
+TAMGLSpeedLink/
+
+# Contains hardcoded prod DB credentials - use .env / Claude_ReadOnly login instead, never this file
+TAMGLWEBAPI/FldrClass/ClsGetConnection.cs
