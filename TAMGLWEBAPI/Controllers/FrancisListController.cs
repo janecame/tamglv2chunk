@@ -723,6 +723,47 @@ namespace TAMGLWebAPI.Controllers
 		}
 
 		[HttpGet]
+		[Route("API/WebAPI/GetProductsPaged")]
+		public async Task<ClsModelProductsPaged> GetProductsPaged(string cncode, string searchTerm = "", int page = 1, int pageSize = 12)
+		{
+			var products = new List<ClsModelProducts>();
+			var totalCount = 0;
+			var offset = (Math.Max(page, 1) - 1) * pageSize;
+			var query = @"SELECT StockNumber, StockDesc, IB, Piece, Active, COUNT(*) OVER() AS TotalCount
+                  FROM tblStocks
+                  WHERE Active = 1 AND CNCode = @CNCode AND StockDesc LIKE @SearchTerm
+                  ORDER BY StockDesc
+                  OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY";
+
+			using (var connection = new SqlConnection(new ClsGetConnection().PlsConnect()))
+			using (var command = new SqlCommand(query, connection))
+			{
+				command.Parameters.Add(new SqlParameter("@CNCode", SqlDbType.VarChar) { Value = cncode });
+				command.Parameters.Add(new SqlParameter("@SearchTerm", SqlDbType.VarChar) { Value = $"%{searchTerm}%" });
+				command.Parameters.Add(new SqlParameter("@Offset", SqlDbType.Int) { Value = offset });
+				command.Parameters.Add(new SqlParameter("@PageSize", SqlDbType.Int) { Value = pageSize });
+				await connection.OpenAsync();
+
+				using (var reader = await command.ExecuteReaderAsync())
+				{
+					while (await reader.ReadAsync())
+					{
+						products.Add(new ClsModelProducts
+						{
+							StockNumber = reader["StockNumber"].ToString(),
+							StockDesc = reader["StockDesc"].ToString(),
+							IB = Convert.ToInt32(reader["IB"]),
+							Piece = Convert.ToInt32(reader["Piece"])
+						});
+						totalCount = Convert.ToInt32(reader["TotalCount"]);
+					}
+				}
+			}
+
+			return new ClsModelProductsPaged { Items = products, TotalCount = totalCount };
+		}
+
+		[HttpGet]
 		[Route("API/WebAPI/GetAllProducts")]
 		public async Task<List<ClsModelProducts>> GetAllProducts(string cncode)
 		{

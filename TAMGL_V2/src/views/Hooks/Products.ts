@@ -35,6 +35,34 @@ export async function GetProductsSearch(searchTerm: string) {
     }
 }
 
+export type ProductsPagedResponse = {
+    items: Awaited<ReturnType<typeof GetProductsSearch>>;
+    totalCount: number;
+};
+
+export async function GetProductsPaged(
+    searchTerm: string,
+    page: number,
+    pageSize: number,
+): Promise<ProductsPagedResponse | undefined> {
+    try {
+        const response = await axios.get(
+            `${PlsConnect()}/API/WebAPI/GetProductsPaged`,
+            {
+                params: {
+                    cncode: UserSession().cnCode,
+                    searchTerm,
+                    page,
+                    pageSize,
+                },
+            },
+        );
+        return response.data;
+    } catch (error) {
+        console.error("ERROR FETCHING WEB API", error);
+    }
+}
+
 export const GetProductsSellingPrice = async (
     stocknumber: string,
     spo: string,

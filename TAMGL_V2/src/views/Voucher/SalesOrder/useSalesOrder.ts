@@ -5,7 +5,6 @@ import {
     WarehouseInterface,
 } from "./SalesOrderInterface";
 import { today } from "@/contexts/DateToday";
-import { CustomizeError } from "@/contexts/Sileos";
 
 export interface SalesOrderSubModel {
     ic: string;
@@ -54,38 +53,7 @@ export interface SalesOrder {
     subModelTblMain7: SalesOrderSubModel[];
 }
 
-interface SalesOrderState {
-    salesOrder: SalesOrder;
-    errors: Record<string, string>;
-    items: SalesOrderSubModel[];
-    setField: (field: string, value: any) => void;
-    setSubModel: (index: number, field: string, value: any) => void;
-    addRow: () => void;
-    removeRow: (index: number) => void;
-    addItem: () => void;
-    setError: (field: string, message: string) => void;
-    clearErrors: () => void;
-    reset: () => void;
-}
-
-const initialSubModel: SalesOrderSubModel = {
-    ic: "",
-    stockNumber: null,
-    pOut: 0,
-    up: 0,
-    cost: 0,
-    vat: 0,
-    actDisct: 0,
-    pDisct: 0,
-    um: "",
-    rowNum: 1,
-    orderQty: 0,
-    d1: 0,
-    d2: 0,
-    d3: 0,
-    soAmt: 0,
-    percentDisc: 0,
-};
+export type SalesOrderStep = "setup" | "shopping";
 
 const initialState: SalesOrder = {
     ic: "",
@@ -112,75 +80,94 @@ const initialState: SalesOrder = {
     cnCode: "",
     remarks: "NA",
     void: false,
-    subModelTblMain7: [initialSubModel],
+    subModelTblMain7: [],
 };
 
+/** Applies the peso-then-cascading-percentage discount chain to a line and returns the derived totals. */
+export function computeLineTotals(item: {
+    up: number;
+    pOut: number;
+    pDisct: number;
+    d1: number;
+    d2: number;
+    d3: number;
+}) {
+    const base = (Number(item.up) || 0) * (Number(item.pOut) || 0);
+
+    let running = base;
+    let totalDiscount = 0;
+
+    const pesoDiscount = Number(item.pDisct) || 0;
+    running -= pesoDiscount;
+    totalDiscount += pesoDiscount;
+    if (running < 0) running = 0;
+
+    const d1Amt = running * ((Number(item.d1) || 0) / 100);
+    running -= d1Amt;
+    totalDiscount += d1Amt;
+
+    const d2Amt = running * ((Number(item.d2) || 0) / 100);
+    running -= d2Amt;
+    totalDiscount += d2Amt;
+
+    const d3Amt = running * ((Number(item.d3) || 0) / 100);
+    running -= d3Amt;
+    totalDiscount += d3Amt;
+
+    return {
+        soAmt: running,
+        actDisct: totalDiscount,
+        percentDisc: d1Amt + d2Amt + d3Amt,
+    };
+}
+
+interface SalesOrderState {
+    step: SalesOrderStep;
+    salesOrder: SalesOrder;
+    errors: Record<string, string>;
+    items: SalesOrderSubModel[];
+    /** The selected customer's credit limit. Kept outside `salesOrder` on purpose —
+     *  it is display-only and must not be sent in the InsertMain6 payload.
+     *  null = not loaded yet; 0 = no limit configured (treated as "don't warn"). */
+    creditLimit: number | null;
+    setStep: (step: SalesOrderStep) => void;
+    setCreditLimit: (limit: number | null) => void;
+    setField: (field: string, value: SalesOrder[keyof SalesOrder]) => void;
+    addItemDirect: (
+        product: ProductsInterface,
+        um: string,
+        unitPrice: number,
+    ) => void;
+    upsertItemDetailed: (
+        product: ProductsInterface,
+        um: string,
+        details: Pick<
+            SalesOrderSubModel,
+            "pOut" | "up" | "pDisct" | "d1" | "d2" | "d3"
+        >,
+    ) => void;
+    updateItem: (
+        index: number,
+        field: string,
+        value: SalesOrderSubModel[keyof SalesOrderSubModel],
+    ) => void;
+    removeRow: (index: number) => void;
+    clearItems: () => void;
+    setError: (field: string, message: string) => void;
+    clearErrors: () => void;
+    reset: () => void;
+}
+
 export const useSalesOrderStore = create<SalesOrderState>((set) => ({
+    step: "setup",
     salesOrder: initialState,
     errors: {},
     items: [],
+    creditLimit: null,
 
-    addItem: () =>
-        set((state) => {
-            const current = state.salesOrder.subModelTblMain7[0];
+    setStep: (step) => set({ step }),
 
-            if (
-                !current.stockNumber ||
-                !current.um ||
-                !current.pOut ||
-                Number(current.pOut) <= 0
-            ) {
-                if (
-                    !current.stockNumber ||
-                    !current.um ||
-                    !current.pOut ||
-                    Number(current.pOut) <= 0
-                ) {
-                    CustomizeError(
-                        "Please complete Product, UM, and Shipped Quantity before adding.",
-                    );
-                    return state;
-                }
-            }
-
-            const base =
-                (Number(current.up) || 0) * (Number(current.pOut) || 0);
-
-            let running = base;
-
-            const pesoDiscount = Number(current.pDisct) || 0;
-            running -= pesoDiscount;
-            if (running < 0) running = 0;
-
-            const d1Amt = running * ((Number(current.d1) || 0) / 100);
-            running -= d1Amt;
-
-            const d2Amt = running * ((Number(current.d2) || 0) / 100);
-            running -= d2Amt;
-
-            const d3Amt = running * ((Number(current.d3) || 0) / 100);
-            running -= d3Amt;
-
-            const percentDiscountAmt = d1Amt + d2Amt + d3Amt;
-
-            const finalItem = {
-                ...current,
-                soAmt: running,
-                orderQty:
-                    Number(current.orderQty) > 0
-                        ? current.orderQty
-                        : current.pOut,
-                percentDisc: percentDiscountAmt,
-            };
-
-            return {
-                items: [...state.items, finalItem],
-                salesOrder: {
-                    ...state.salesOrder,
-                    subModelTblMain7: [initialSubModel],
-                },
-            };
-        }),
+    setCreditLimit: (creditLimit) => set({ creditLimit }),
 
     setField: (field, value) =>
         set((state) => ({
@@ -194,40 +181,126 @@ export const useSalesOrderStore = create<SalesOrderState>((set) => ({
             },
         })),
 
-    setSubModel: (index, field, value) =>
+    addItemDirect: (product, um, unitPrice) =>
         set((state) => {
-            const updated = [...state.salesOrder.subModelTblMain7];
-            updated[index] = {
-                ...updated[index],
-                [field]: value,
+            const existingIndex = state.items.findIndex(
+                (item) =>
+                    item.stockNumber?.stockNumber === product.stockNumber &&
+                    item.um === um,
+            );
+
+            if (existingIndex !== -1) {
+                const updated = [...state.items];
+                const current = {
+                    ...updated[existingIndex],
+                    pOut: updated[existingIndex].pOut + 1,
+                    orderQty: updated[existingIndex].orderQty + 1,
+                };
+                updated[existingIndex] = {
+                    ...current,
+                    ...computeLineTotals(current),
+                };
+                return { items: updated };
+            }
+
+            const base: SalesOrderSubModel = {
+                ic: "",
+                stockNumber: product,
+                pOut: 1,
+                up: unitPrice,
+                cost: 0,
+                vat: 0,
+                actDisct: 0,
+                pDisct: 0,
+                um,
+                rowNum: state.items.length + 1,
+                orderQty: 1,
+                d1: 0,
+                d2: 0,
+                d3: 0,
+                soAmt: 0,
+                percentDisc: 0,
             };
 
+            const totals = computeLineTotals(base);
+
             return {
-                salesOrder: {
-                    ...state.salesOrder,
-                    subModelTblMain7: updated,
-                },
+                items: [...state.items, { ...base, ...totals }],
             };
         }),
 
-    addRow: () =>
-        set((state) => ({
-            salesOrder: {
-                ...state.salesOrder,
-                subModelTblMain7: [
-                    ...state.salesOrder.subModelTblMain7,
-                    {
-                        ...initialSubModel,
-                        rowNum: state.salesOrder.subModelTblMain7.length + 1,
-                    },
-                ],
-            },
-        })),
+    // Commits hand-entered qty/price/discounts (the long-press flow). Targets
+    // the same product+um line addItemDirect merges into, so tapping a product
+    // and then editing it by hold updates that one line instead of adding a
+    // duplicate. The entered values replace the line's — they are not added to
+    // it, since the form is seeded with what is already in the cart.
+    upsertItemDetailed: (product, um, details) =>
+        set((state) => {
+            const existingIndex = state.items.findIndex(
+                (item) =>
+                    item.stockNumber?.stockNumber === product.stockNumber &&
+                    item.um === um,
+            );
+
+            if (existingIndex !== -1) {
+                const updated = [...state.items];
+                const current = {
+                    ...updated[existingIndex],
+                    ...details,
+                    orderQty: details.pOut,
+                };
+                updated[existingIndex] = {
+                    ...current,
+                    ...computeLineTotals(current),
+                };
+                return { items: updated };
+            }
+
+            const base: SalesOrderSubModel = {
+                ic: "",
+                stockNumber: product,
+                pOut: details.pOut,
+                up: details.up,
+                cost: 0,
+                vat: 0,
+                actDisct: 0,
+                pDisct: details.pDisct,
+                um,
+                rowNum: state.items.length + 1,
+                orderQty: details.pOut,
+                d1: details.d1,
+                d2: details.d2,
+                d3: details.d3,
+                soAmt: 0,
+                percentDisc: 0,
+            };
+
+            return {
+                items: [...state.items, { ...base, ...computeLineTotals(base) }],
+            };
+        }),
+
+    updateItem: (index, field, value) =>
+        set((state) => {
+            const updated = [...state.items];
+            const current = { ...updated[index], [field]: value };
+
+            if (field === "pOut") {
+                current.orderQty = value as SalesOrderSubModel["orderQty"];
+            }
+
+            const totals = computeLineTotals(current);
+            updated[index] = { ...current, ...totals };
+
+            return { items: updated };
+        }),
 
     removeRow: (index) =>
         set((state) => ({
             items: state.items.filter((_, i) => i !== index),
         })),
+
+    clearItems: () => set({ items: [] }),
 
     setError: (field, message) =>
         set((state) => ({
@@ -239,5 +312,12 @@ export const useSalesOrderStore = create<SalesOrderState>((set) => ({
 
     clearErrors: () => set({ errors: {} }),
 
-    reset: () => set({ salesOrder: initialState, errors: {}, items: [] }),
+    reset: () =>
+        set({
+            step: "setup",
+            salesOrder: initialState,
+            errors: {},
+            items: [],
+            creditLimit: null,
+        }),
 }));
